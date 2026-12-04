@@ -70,3 +70,52 @@ async def run_all_health_checks() -> dict[str, str]:
         name: "down" if isinstance(result, Exception) else result
         for name, result in zip(names, results, strict=True)
     }
+
+
+async def explain_failures(components: dict[str, str]) -> dict[str, str]:
+    """Причина сбоя для каждого "down"-компонента (для /health и страницы состояния).
+
+    Статусные проверки намеренно глотают исключения (чтобы /health не падал), поэтому
+    причину собираем отдельно и только для упавших - повторным вызовом с перехватом.
+    """
+    reasons: dict[str, str] = {}
+    for name, status in components.items():
+        if status != "down" or name == "app":
+            continue
+        try:
+            # ищем функцию по имени на момент вызова (а не ссылкой при импорте) -
+            # так её можно подменить в тестах
+            reasons[name] = await globals()[f"_why_{name}"]()
+        except Exception as exc:  # noqa: BLE001 - текст исключения и есть причина
+            reasons[name] = f"{type(exc).__name__}: {exc}"[:300]
+    return reasons
+
+
+async def _why_db() -> str:
+    await check_db()
+    return "база не отвечает на проверочный запрос"
+
+
+async def _why_ollama() -> str:
+    from backend.utils.http_client import get_ollama_client
+
+    response = await get_ollama_client().get("/api/tags", timeout=2.0)
+    return f"Ollama отвечает кодом {response.status_code}"
+
+
+async def _why_qdrant() -> str:
+    from backend.retrieval.qdrant import QdrantService
+
+    await QdrantService().available()
+    return "Qdrant не отвечает"
+
+
+async def _why_redis() -> str:
+    import redis.asyncio as aioredis
+
+    client = aioredis.from_url(get_settings().REDIS_URL, socket_connect_timeout=2, socket_timeout=2)
+    try:
+        await client.ping()
+    finally:
+        await client.aclose()
+    return "Redis отвечает, но PING не подтверждён"

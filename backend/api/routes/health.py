@@ -6,7 +6,7 @@
 from fastapi import APIRouter, HTTPException, status
 
 from backend.core.models import HealthResponse
-from backend.services.health import run_all_health_checks
+from backend.services.health import explain_failures, run_all_health_checks
 
 router = APIRouter(tags=["health"])
 
@@ -21,9 +21,10 @@ async def liveness() -> HealthResponse:
 async def readiness() -> HealthResponse:
     """Готов ли сервис принимать трафик: все компоненты обязательны."""
     components = {"app": "ok", **await run_all_health_checks()}
+    errors = await explain_failures(components)
     if "down" in components.values():
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            HealthResponse(status="down", components=components).model_dump(),
+            HealthResponse(status="down", components=components, errors=errors).model_dump(),
         )
-    return HealthResponse(status="ok", components=components)
+    return HealthResponse(status="ok", components=components, errors=errors)

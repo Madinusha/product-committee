@@ -136,3 +136,27 @@ async def test_cases_import_and_list(client):
 
     listing = (await client.get("/admin/cases", headers=admin)).json()["entries"]
     assert listing[0]["domain"] == "b2b_saas"
+
+async def test_clear_cache_with_filters(client, db_session_factory):
+    """Очистка кэша по фильтрам: удаляются только записи выбранного домена и/или режима."""
+    admin = {"Authorization": await _admin_token(client)}
+    async with db_session_factory() as session:
+        for i, (domain, mode) in enumerate(
+            [("fintech", "full"), ("fintech", "baseline"), ("media", "full")]
+        ):
+            session.add(DecisionCache(
+                situation_hash=f"h{i}", domain=domain, decision=f"d{i}",
+                eval_mode=mode, engine="ollama", model="qwen2.5:7b", critic_score=7.0,
+            ))
+        await session.commit()
+
+    resp = await client.delete("/admin/cache", params={"domain": "fintech"}, headers=admin)
+    assert resp.status_code == 200 and resp.json()["deleted"] == 2
+    left = (await client.get("/admin/cache/stats", headers=admin)).json()
+    assert left["entries"] == 1
+
+    resp = await client.delete("/admin/cache", params={"eval_mode": "baseline"}, headers=admin)
+    assert resp.json()["deleted"] == 0  # baseline-записи уже удалены вместе с доменом
+    resp = await client.delete("/admin/cache", headers=admin)
+    assert resp.json()["deleted"] == 1
+

@@ -62,3 +62,18 @@ def decode_access_token(token: str) -> dict[str, Any]:
     if "sub" not in payload:
         raise InvalidCredentialsError("В токене нет субъекта")
     return payload
+
+
+
+async def pending_roles(session, user_id: int) -> list[str]:
+    """Роли, по которым у пользователя есть неподтверждённая заявка (для /auth/me и UI)."""
+    from sqlalchemy import select
+
+    from backend.db.models import RoleRequest
+
+    rows = await session.scalars(
+        select(RoleRequest.requested_role).where(
+            RoleRequest.user_id == user_id, RoleRequest.status == "pending",
+        )
+    )
+    return sorted(set(rows.all()))

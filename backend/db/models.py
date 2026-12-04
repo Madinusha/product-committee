@@ -151,3 +151,24 @@ class ModelComparison(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+
+class RoleRequest(Base):
+    """Заявка пользователя на роль editor/admin.
+
+    Пока заявку не подтвердили, человек остаётся user. Заявку на editor подтверждают
+    editor и admin, заявку на admin - только admin; свою заявку подтверждать нельзя.
+    """
+
+    __tablename__ = "role_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    requested_role: Mapped[str] = mapped_column(String(16))  # "editor" | "admin"
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

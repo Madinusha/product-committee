@@ -162,8 +162,21 @@ async def list_decisions(
 
 
 @router.delete("/cache", response_model=DeleteResponse)
-async def clear_cache(session: SessionDep, user: AdminDep) -> DeleteResponse:
-    """Полная очистка кэша (автоматическая инвалидация - задача Celery, этап 11)."""
-    result = await session.execute(delete(DecisionCache))
+async def clear_cache(
+    session: SessionDep,
+    user: AdminDep,
+    domain: str | None = None,
+    eval_mode: str | None = None,
+) -> DeleteResponse:
+    """Очистка кэша решений: целиком или по фильтрам (домен и/или режим).
+
+    Автоматическая инвалидация по возрасту - задача Celery (этап 11).
+    """
+    stmt = delete(DecisionCache)
+    if domain:
+        stmt = stmt.where(DecisionCache.domain == domain)
+    if eval_mode:
+        stmt = stmt.where(DecisionCache.eval_mode == eval_mode)
+    result = await session.execute(stmt)
     await session.commit()
     return DeleteResponse(deleted=result.rowcount or 0)

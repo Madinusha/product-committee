@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class RegisterRequest(BaseModel):
     email: EmailStr
     username: str = Field(min_length=3, max_length=32)
+    requested_role: str | None = None  # editor | admin | None (остаться user)
     # длина пароля проверяется в services.auth.validate_password (слабый -> 400, а не 422)
     password: str
 
@@ -23,6 +24,7 @@ class UserResponse(BaseModel):
     email: str
     username: str
     role: str
+    requested_roles: list[str] = []  # роли, по которым заявка ещё на рассмотрении
     is_active: bool
     created_at: datetime
 
@@ -35,6 +37,8 @@ class TokenResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     components: dict[str, str] = {}
+    # причина сбоя для упавших компонентов (страница «Состояние системы»)
+    errors: dict[str, str] = {}
 
 
 # --- принятие решений (этап 9) ---
@@ -191,3 +195,27 @@ class CacheStatsResponse(BaseModel):
     entries: int
     total_hits: int
     avg_critic_score: float | None = None
+
+
+
+class RoleRequestOut(BaseModel):
+    """Заявка на роль в списке на подтверждение."""
+
+    id: int
+    user_id: int
+    username: str
+    email: str
+    requested_role: str
+    status: str
+    created_at: datetime
+
+
+class RoleRequestListResponse(BaseModel):
+    entries: list[RoleRequestOut]
+
+
+class RoleReviewResponse(BaseModel):
+    id: int
+    status: str
+    user_id: int
+    role: str  # роль пользователя после решения

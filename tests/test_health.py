@@ -15,6 +15,12 @@ def _patch_checks(monkeypatch, **states):
 
     monkeypatch.setattr(health_route, "run_all_health_checks", run_all)
 
+    async def no_errors(components):
+        return {}
+
+    # причины сбоев тестируются отдельно; здесь не ходим в реальные сервисы
+    monkeypatch.setattr(health_route, "explain_failures", no_errors)
+
 
 async def test_healthz_always_ok(client):
     resp = await client.get("/healthz")
@@ -55,3 +61,40 @@ async def test_run_all_health_checks_never_raises(monkeypatch):
     monkeypatch.setattr(health_service, "check_ollama", boom)
     components = await health_service.run_all_health_checks()
     assert components["ollama"] == "down" or components["ollama"] == "ok"
+
+async def test_health_reports_reason_for_down_component(client, monkeypatch):
+    """Страница состояния показывает, почему компонент упал, а не только «down»."""
+    _patch_checks(monkeypatch, redis="down")
+
+    async def explain(components):
+        return {"redis": "Connection refused"}
+
+    monkeypatch.setattr(health_route, "explain_failures", explain)
+    resp = await client.get("/health")
+    assert resp.status_code == 503
+    assert resp.json()["detail"]["errors"] == {"redis": "Connection refused"}
+
+
+async def test_explain_failures_only_for_down_and_never_raises(monkeypatch):
+    async def boom():
+        raise ConnectionError("no route to host")
+
+    monkeypatch.setattr(health_service, "_why_redis", boom)
+    monkeypatch.setattr(health_service, "_why_qdrant", boom)
+    reasons = await health_service.explain_failures(
+        {"app": "ok", "db": "ok", "qdrant": "down", "redis": "down"}
+    )
+    assert set(reasons) == {"qdrant", "redis"}
+    assert "no route to host" in reasons["redis"]
+
+
+async def test_explain_failures_when_component_recovered(monkeypatch):
+    """Компонент поднялся между статусной проверкой и запросом причины - пишем ответ, не падаем."""
+
+    async def fine():
+        return "Redis отвечает"
+
+    monkeypatch.setattr(health_service, "_why_redis", fine)
+    reasons = await health_service.explain_failures({"app": "ok", "redis": "down"})
+    assert reasons == {"redis": "Redis отвечает"}
+
