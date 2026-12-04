@@ -97,6 +97,8 @@ def _state_to_response(state: dict, cached: bool = False) -> DecideResponse:
         retrieval_backend=state.get(StateKeys.RETRIEVAL_BACKEND),
         cached=cached,
         reasoning_log=state.get(StateKeys.REASONING_LOG) or [],
+        validator_errors=state.get(StateKeys.VALIDATOR_ERRORS) or [],
+        critic_suggestions=state.get(StateKeys.CRITIC_SUGGESTIONS) or [],
     )
 
 
@@ -124,13 +126,18 @@ async def _run_single(session: SessionDep, payload: DecideRequest) -> DecideResp
         )
 
     async with LLM_SEMAPHORE:
-        state, error = await safe_perform_decision(
-            session,
-            payload.situation,
-            payload.domain,
-            payload.mode,
-            retriever=get_retriever(),
-        )
+        # трейс каждого /decide: промпты/ответы агентов сохраняются в кэш
+        # (страницы чата и журнала показывают, как решение родилось)
+        from backend.eval.trace import trace_llm_calls
+
+        async with trace_llm_calls() as calls:
+            state, error = await safe_perform_decision(
+                session,
+                payload.situation,
+                payload.domain,
+                payload.mode,
+                retriever=get_retriever(),
+            )
     if error is not None:
         if isinstance(error, PipelineError):
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, error.message)
@@ -144,6 +151,11 @@ async def _run_single(session: SessionDep, payload: DecideRequest) -> DecideResp
         decision_type=payload.decision_type,
         eval_mode=state.get(StateKeys.EVAL_MODE),
         critic_score=state.get(StateKeys.CRITIC_SCORE),
+        trace={
+            "calls": calls,
+            "reasoning_log": state.get(StateKeys.REASONING_LOG) or [],
+            "validator_errors": state.get(StateKeys.VALIDATOR_ERRORS) or [],
+        },
     )
     return _state_to_response(state)
 

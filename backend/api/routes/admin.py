@@ -122,6 +122,45 @@ async def cache_stats(session: SessionDep, user: AdminDep) -> CacheStatsResponse
     )
 
 
+@router.get("/decisions")
+async def list_decisions(
+    session: SessionDep, user: AdminDep,
+    offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
+) -> dict:
+    """Журнал готовых решений (кэш): текст, режим, оценка, домен, время.
+
+    Решения тут - уже прошедшие цикл агентов; используется страницей
+    "Журнал решений" Streamlit и HITL-просмотром.
+    """
+    total = await session.scalar(select(func.count()).select_from(DecisionCache)) or 0
+    rows = (
+        await session.execute(
+            select(DecisionCache)
+            .order_by(DecisionCache.created_at.desc(), DecisionCache.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).scalars().all()
+    return {
+        "total": total,
+        "entries": [
+            {
+                "id": r.id,
+                "domain": r.domain,
+                "eval_mode": r.eval_mode,
+                "decision_type": r.decision_type,
+                "critic_score": r.critic_score,
+                "hits": r.hits,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "decision": r.decision,
+                "situation": r.situation,
+                "has_trace": bool(r.trace_json),
+            }
+            for r in rows
+        ],
+    }
+
+
 @router.delete("/cache", response_model=DeleteResponse)
 async def clear_cache(session: SessionDep, user: AdminDep) -> DeleteResponse:
     """Полная очистка кэша (автоматическая инвалидация - задача Celery, этап 11)."""

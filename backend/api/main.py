@@ -50,16 +50,16 @@ def create_app() -> FastAPI:
         logger.warning("%s -> %d: %s", type(exc).__name__, status_code, exc.message)
         return JSONResponse(status_code=status_code, content={"detail": exc.message, "details": exc.details})
 
-    from backend.api.routes import admin, auth, decide, health, hitl
+    from backend.api.routes import admin, auth, chat, decide, evaluate, health, hitl, trace
 
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(decide.router)
     app.include_router(hitl.router)
     app.include_router(admin.router)
-
-    # Роуты последующих этапов (регистрируются по мере появления):
-    #   этап 6-9: admin.py, eval.py
+    app.include_router(evaluate.router)  # этап 13 (NLP-2026): /evaluate, /compare, /history
+    app.include_router(trace.router)  # трассировка рассуждений (аналог LangSmith)
+    app.include_router(chat.router)  # беседа команды: трейс -> живой чат
     return app
 
 

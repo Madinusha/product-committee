@@ -7,9 +7,11 @@ NULL в составе ключа - сентинел 'unknown' (NULL != NULL л�
 повторяются, статистика попаданий была бы шумом.
 """
 import hashlib
+import json
 import logging
 import re
 from dataclasses import dataclass
+from enum import Enum
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +22,13 @@ logger = logging.getLogger("backend.cache")
 
 CACHEABLE_DOMAIN = "general"
 UNKNOWN = "unknown"
+
+
+def _enum_value(value):
+    """JSON-сериализатор для чекпоинтов/трейсов: Enum -> значение."""
+    if isinstance(value, Enum):
+        return value.value
+    raise TypeError(f"не сериализуемо: {type(value)}")
 
 
 def situation_hash(situation: str) -> str:
@@ -85,8 +94,13 @@ class DecisionCacheManager:
         engine: str | None = None,
         model: str | None = None,
         critic_score: float | None = None,
+        trace: dict | None = None,
     ) -> bool:
-        """Сохранить решение; False - ключ уже был (дубль не создаётся)."""
+        """Сохранить решение; False - ключ уже был (дубль не создаётся).
+
+        trace - трейс рассуждений агентов ({calls, ...}); хранится в
+        trace_json, чтобы чат/журнал могли показать, как решение родилось.
+        """
         if not is_cacheable(domain):
             return False
         exists = await session.scalar(
@@ -103,6 +117,9 @@ class DecisionCacheManager:
             return False
         session.add(DecisionCache(
             situation_hash=situation_hash(situation),
+            situation=situation,
+            trace_json=(json.dumps(trace, ensure_ascii=False, default=_enum_value)
+                        if trace else None),
             domain=domain,
             decision_type=decision_type or UNKNOWN,
             eval_mode=eval_mode or UNKNOWN,
