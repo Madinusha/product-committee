@@ -155,12 +155,33 @@ def _make_service(qdrant=None):
 
 
 async def test_fill_context_without_qdrant_degrades_to_bm25(db_session_factory):
-    service = _make_service()
-    state = initial_state("Как снизить отток клиентов и улучшить удержание?", "b2b_saas")
+    service = _make_service(qdrant=FakeQdrantDown())
+    # настоящая деградация: кейсы в БД есть, но Qdrant недоступен -> BM25-канал
     async with db_session_factory() as session:
+        for c in _fake_cases():
+            from backend.db.models import DecisionMemory
+
+            session.add(DecisionMemory(
+                id=c.id, situation=c.situation, decision=c.decision,
+                outcome=c.outcome, domain=c.domain, decision_type=c.decision_type,
+                quality=c.quality,
+            ))
+        await session.commit()
+        state = initial_state("Как снизить отток клиентов и улучшить удержание?", "b2b_saas")
         await service.fill_context(session, state)
     assert state[StateKeys.RETRIEVAL_BACKEND] == "bm25"
-    assert state[StateKeys.RETRIEVED_CONTEXT] == []  # в БД кейсов нет - но BM25-корпус от fetcher'а пуст тоже
+    assert state[StateKeys.RETRIEVED_CONTEXT][0]["case_id"] == "case-1"
+
+
+async def test_domain_without_cases_reports_none_backend(db_session_factory):
+    # кейсов в домене нет -> поиск не выполнялся вовсе; раньше здесь оставался
+    # стартовый дефолт "bm25" и eval приписывал каналу результат без контекста
+    service = _make_service()
+    state = initial_state("Как снизить отток клиентов и улучшить удержание?", "marketplace")
+    async with db_session_factory() as session:
+        await service.fill_context(session, state)
+    assert state[StateKeys.RETRIEVAL_BACKEND] == "none"
+    assert state[StateKeys.RETRIEVED_CONTEXT] == []
 
 
 async def test_fill_context_hybrid_with_qdrant(db_session_factory):
@@ -187,8 +208,18 @@ async def test_fill_context_hybrid_with_qdrant(db_session_factory):
 
 async def test_qdrant_error_falls_back_to_bm25(db_session_factory):
     service = _make_service(qdrant=FakeQdrantError())
-    state = initial_state("Нужно снизить отток клиентов", "b2b_saas")
+    # Qdrant отвечает ошибкой УЖЕ ПОСЛЕ available() - деградация внутри try
     async with db_session_factory() as session:
+        for c in _fake_cases():
+            from backend.db.models import DecisionMemory
+
+            session.add(DecisionMemory(
+                id=c.id, situation=c.situation, decision=c.decision,
+                outcome=c.outcome, domain=c.domain, decision_type=c.decision_type,
+                quality=c.quality,
+            ))
+        await session.commit()
+        state = initial_state("Нужно снизить отток клиентов", "b2b_saas")
         await service.fill_context(session, state)
     assert state[StateKeys.RETRIEVAL_BACKEND] == "bm25"
 

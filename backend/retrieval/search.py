@@ -110,6 +110,10 @@ class RetrievalService:
         """Кейсы к ситуации: гибрид (вектор + BM25 -> RRF) с деградацией до BM25."""
         cases = await get_cases(session, domain)
         if not cases:
+            # кейсов в этом домене нет: честно помечаю "none", а не дефолтный
+            # "bm25" из __init__ - иначе eval и /health считают, что поиск
+            # отработал лексикой, хотя контекст кейсов вообще не собирался
+            self.last_backend = "none"
             return []
         by_id = {c.id: c for c in cases}
 
