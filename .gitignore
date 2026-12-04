@@ -27,3 +27,10 @@ backend/data/export/
 .vscode/
 Thumbs.db
 .DS_Store
+
+# Локальный быстрый вход в Streamlit (не в репозитории)
+streamlit_app/_dev_login.py
+
+# Локальные артефакты Qdrant при запуске из корня репозитория
+.qdrant-initialized
+storage/
