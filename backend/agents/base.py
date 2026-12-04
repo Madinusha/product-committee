@@ -19,7 +19,9 @@ logger = logging.getLogger("backend.agents")
 ENGINE_OLLAMA = "ollama"
 ENGINE_HF = "huggingface"
 ENGINE_AUTO = "auto"
-VALID_ENGINES = (ENGINE_AUTO, ENGINE_OLLAMA, ENGINE_HF)
+ENGINE_OPENAI = "openai"  # любой OpenAI-совместимый API (OpenRouter/DeepSeek/Groq)
+ENGINE_ANTHROPIC = "anthropic"
+VALID_ENGINES = (ENGINE_AUTO, ENGINE_OLLAMA, ENGINE_HF, ENGINE_OPENAI, ENGINE_ANTHROPIC)
 
 
 class BaseAgent(ABC):
@@ -64,11 +66,24 @@ class Agent(BaseAgent):
 
         return await generate_hf(prompt, system=system)
 
+    @retry(max_attempts=3, delay=0.5, backoff=2.0, exceptions=(EngineUnavailableError,))
+    async def _call_api(self, prompt: str, system: str | None, seed: int) -> str:
+        from backend.utils.api_llm import anthropic_generate, openai_compatible_generate
+
+        if self.engine == ENGINE_ANTHROPIC:
+            return await anthropic_generate(
+                prompt, system=system, temperature=self.temperature
+            )
+        return await openai_compatible_generate(
+            prompt, system=system, temperature=self.temperature, seed=seed
+        )
+
     async def _call_llm(self, prompt: str, system: str | None = None) -> str:
         """Вызов LLM с fallback и детерминированным seed=42.
 
         - engine=ollama: только Ollama; недоступна -> EngineUnavailableError.
         - engine=huggingface: только HF.
+        - engine=openai | anthropic: внешний API (NLP-2026), свой retry-декоратор.
         - engine=auto: Ollama, при недоступности fallback на HF
           (strict_engine=True превращает fallback в EngineFallbackTriggeredError).
         """
@@ -78,6 +93,10 @@ class Agent(BaseAgent):
         if self.engine == ENGINE_HF:
             self.last_engine_used, self.last_fallback = ENGINE_HF, False
             return await self._call_hf(prompt, system)
+
+        if self.engine in (ENGINE_OPENAI, ENGINE_ANTHROPIC):
+            self.last_engine_used, self.last_fallback = self.engine, False
+            return await self._call_api(prompt, system, seed)
 
         if self.engine == ENGINE_OLLAMA:
             self.last_engine_used, self.last_fallback = ENGINE_OLLAMA, False

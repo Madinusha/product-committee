@@ -35,13 +35,22 @@ class Settings(BaseSettings):
     JWT_TTL_MINUTES: int = 60
 
     # --- LLM ---
-    LLM_ENGINE: str = "auto"  # auto | ollama | huggingface
+    LLM_ENGINE: str = "auto"  # auto | ollama | huggingface | openai | anthropic
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5:7b"
     OLLAMA_TIMEOUT: float = 120.0
     OLLAMA_SEED: int = 42
     HF_MODEL_NAME: str = "Qwen/Qwen2.5-1.5B-Instruct"
     HF_MAX_NEW_TOKENS: int = 768
+
+    # --- внешние API LLM (NLP-2026) ---
+    # OpenAI-совместимый базовый URL: api.openai.com/v1, openrouter.ai/api/v1,
+    # api.deepseek.com/v1, api.groq.com/openai/v1 - один клиент на весь класс
+    LLM_API_BASE: str = "https://api.openai.com/v1"
+    LLM_API_MODEL: str = "gpt-4o-mini"
+    LLM_API_KEY: str = ""  # только через env, в git не попадает
+    ANTHROPIC_API_KEY: str = ""
+    LLM_API_TIMEOUT: float = 120.0
 
     # --- RAG (Коля) ---
     EMBEDDING_MODEL_NAME: str = "paraphrase-multilingual-MiniLM-L12-v2"

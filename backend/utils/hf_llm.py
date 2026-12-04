@@ -46,13 +46,17 @@ async def generate_hf(
     messages = ([{"role": "system", "content": system}] if system else []) + [
         {"role": "user", "content": prompt}
     ]
-    inputs = bundle["tokenizer"].apply_chat_template(
-        messages, return_tensors="pt", add_generation_prompt=True
-    ).to(bundle["model"].device)
+    # transformers 5.x: apply_chat_template без return_dict возвращает
+    # tokenizers.Encoding (не тензор) - generate падал на inputs.shape[0]
+    enc = bundle["tokenizer"].apply_chat_template(
+        messages, add_generation_prompt=True, return_dict=True, return_tensors="pt"
+    )
+    inputs = enc["input_ids"].to(bundle["model"].device)
 
     def _generate() -> str:
+        model_inputs = {k: v.to(bundle["model"].device) for k, v in enc.items()}
         output = bundle["model"].generate(
-            inputs, max_new_tokens=max_new_tokens or settings.HF_MAX_NEW_TOKENS, do_sample=False
+            **model_inputs, max_new_tokens=max_new_tokens or settings.HF_MAX_NEW_TOKENS, do_sample=False
         )
         return bundle["tokenizer"].decode(output[0][inputs.shape[1]:], skip_special_tokens=True)
 
