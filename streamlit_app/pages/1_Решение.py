@@ -53,5 +53,17 @@ if submitted:
         for line in body["reasoning_log"]:
             st.markdown(f"- {line}")
 
+    with st.expander(" Реплики агентов: Validator и Critic"):
+        errors = body.get("validator_errors") or []
+        st.markdown("**Validator (rule-based):** " + (
+            "пройдено, нарушений нет" if body.get("validation_passed") and not errors
+            else "; ".join(f"{e.get('code')}: {e.get('message')}" for e in errors) or "есть нарушения"
+        ))
+        st.markdown(f"**Critic (оценка {body.get('critic_score')}/10) требует доработать:**")
+        for i, s in enumerate(body.get("critic_suggestions") or [], 1):
+            st.markdown(f"{i}. {s}")
+        if not (body.get("critic_suggestions") or []):
+            st.markdown("_замечаний нет (режим без Critic или оценка из кэша)_")
+
     if body["engine_fallback"]:
         st.warning("Ollama была недоступна - использован HuggingFace fallback.")

@@ -16,8 +16,8 @@ def api_request(method: str, path: str, *, json: dict | None = None, files=None)
     if st.session_state.get("token"):
         headers["Authorization"] = f"Bearer {st.session_state['token']}"
     response = httpx.request(
-        method, f"{API_URL}{path}", json=json, files=files, headers=headers, timeout=600
-    )
+        method, f"{API_URL}{path}", json=json, files=files, headers=headers, timeout=1200
+    )  # 1200s: полный цикл агентов на CPU идёт 10+ минут, 600s рвал соединение
     if response.status_code == 401:
         st.session_state.clear()
         st.error("Сессия истекла - войдите заново")

@@ -25,7 +25,9 @@ else:
 
 for (key, label), col in zip(labels.items(), cols, strict=False):
     state = components.get(key, "-")
-    col.metric(label, "" if state == "ok" else "" if state == "down" else state)
+    # раньше значение заменялось пустой строкой и для ok, и для down -
+    # колонки выглядели одинаково пустыми; теперь статус виден
+    col.metric(label, {"ok": "ok", "down": "down"}.get(state, state))
 
 st.subheader("Дальше по этапам")
 st.markdown(
