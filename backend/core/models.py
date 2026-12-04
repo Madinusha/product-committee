@@ -60,6 +60,8 @@ class DecideResponse(BaseModel):
     retrieval_backend: str | None = None
     cached: bool = False
     reasoning_log: list[str] = []
+    validator_errors: list[dict] = []  # {code, message, term?}: что нашёл rule-based Validator
+    critic_suggestions: list[str] = []  # реплики Critic: что он требует доработать
 
 
 class MultiDecideRequest(BaseModel):
@@ -128,6 +130,7 @@ class HitlEntryResponse(BaseModel):
     domain: str
     critic_score: float | None
     status: str
+    comment: str | None = None  # обратная связь ревьюера (NLP-2026 feedback)
     reviewer_id: int | None
     created_at: datetime
     reviewed_at: datetime | None

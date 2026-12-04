@@ -127,3 +127,83 @@ def cleanup_cache_task() -> dict:
             return {"total_before": total, "deleted": result.rowcount or 0}
 
     return run_async(_run())
+
+
+@celery_app.task(name="backend.worker.tasks.evaluate_model")
+def evaluate_model_task(modes: list[str], sample_sizes: list[int],
+                        model_name: str = "qwen2.5:7b") -> list[dict]:
+    """Фоновая оценка (NLP-2026, этап 13): сетка (режим x размер) -> evaluation_results."""
+    import json as _json
+
+    from backend.db.engine import get_session_factory
+    from backend.db.models import EvaluationResult
+    from backend.eval.runner import evaluate_sample
+
+    async def _run() -> list[dict]:
+        saved = []
+        async with get_session_factory()() as session:
+            for size in sorted(sample_sizes):
+                for mode in modes:
+                    result = await evaluate_sample(session, mode, size, model_name)
+                    row = EvaluationResult(
+                        model_name=model_name,
+                        mode=mode,
+                        sample_size=size,
+                        metrics_json=_json.dumps(result["metrics"], ensure_ascii=False),
+                        evaluation_time=result["evaluation_time"],
+                    )
+                    session.add(row)
+                    await session.commit()
+                    await session.refresh(row)
+                    saved.append({"id": row.id, "mode": mode, "sample_size": size,
+                                  "metrics": result["metrics"]})
+                    logger.info("evaluate_model: %s n=%d -> %s",
+                                mode, size, result["metrics"])
+        return saved
+
+    return run_async(_run())
+
+
+@celery_app.task(name="backend.worker.tasks.compare_models")
+def compare_models_task(modes: list[str], sample_size: int) -> dict:
+    """Фоновое сравнение режимов по последним сохранённым результатам."""
+    import json as _json
+
+    from sqlalchemy import select
+
+    from backend.db.engine import get_session_factory
+    from backend.db.models import EvaluationResult, ModelComparison
+
+    async def _run() -> dict:
+        async with get_session_factory()() as session:
+            rows = (
+                await session.execute(
+                    select(EvaluationResult)
+                    .where(EvaluationResult.mode.in_(modes),
+                           EvaluationResult.sample_size == sample_size)
+                    .order_by(EvaluationResult.id.desc())
+                )
+            ).scalars().all()
+            by_mode: dict[str, dict] = {}
+            for r in rows:  # свежий прогон режима перезаписывает старый
+                by_mode.setdefault(r.mode, _json.loads(r.metrics_json))
+            keys = [k for k in next(iter(by_mode.values()), {}) if k]
+            scores = {
+                mode: sum(
+                    sorted(by_mode.values(), key=lambda m: m.get(k) or -1).index(vals) + 1
+                    for k in keys
+                )
+                for mode, vals in by_mode.items()
+            }
+            winner = max(scores, key=scores.get) if scores else ""
+            comp = ModelComparison(
+                models_compared=_json.dumps(modes),
+                sample_size=sample_size,
+                results_json=_json.dumps(by_mode, ensure_ascii=False),
+                winner=winner,
+            )
+            session.add(comp)
+            await session.commit()
+            return {"winner": winner, "rank_scores": scores, "results": by_mode}
+
+    return run_async(_run())
