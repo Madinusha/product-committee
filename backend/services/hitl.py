@@ -81,13 +81,18 @@ async def get_entry(session: AsyncSession, entry_id: int) -> HitlQueue:
 
 
 async def approve(
-    session: AsyncSession, entry_id: int, reviewer_id: int, reviewer_name: str
+    session: AsyncSession, entry_id: int, reviewer_id: int, reviewer_name: str,
+    comment: str | None = None, decision_text: str | None = None,
 ) -> tuple[HitlQueue, bool]:
     """Подтвердить решение: статус + кейс в Decision Memory одной транзакцией.
 
     Возвращает (запись, создан_ли_новый_кейс). Повторное подтверждение -> 409.
     Если кейс с таким содержимым уже есть в памяти - кейс не дублируется,
     но подтверждение фиксируется.
+
+    Ревьюер - не кнопка "да": может приложить текстовый КОММЕНТАРИЙ
+    (обратная связь / feedback из задания) и/или ИСПРАВЛЕННЫЙ текст решения -
+    тогда в память попадает исправленная версия.
     """
     entry = await get_entry(session, entry_id)
     if entry.status != _PENDING:
@@ -98,6 +103,16 @@ async def approve(
     entry.status = _APPROVED
     entry.reviewer_id = reviewer_id
     entry.reviewed_at = datetime.now(UTC)
+    if comment:
+        entry.comment = comment.strip()
+
+    decision_text = decision_text.strip() if decision_text else None
+    if decision_text and decision_text != entry.decision:
+        # ревьюер исправил решение: в память идёт ИСПРАВЛЕННАЯ версия
+        logger.info("HITL: ревьюер исправил решение id=%d (%d -> %d симв.)",
+                    entry_id, len(entry.decision), len(decision_text))
+        entry.comment = ((entry.comment or "") + "\n[Ревьюер исправил решение]").strip()
+        entry.decision = decision_text
 
     memory_id = case_id(entry.situation, entry.decision)
     existing = await session.get(DecisionMemory, memory_id)
@@ -122,8 +137,15 @@ async def approve(
     return entry, created
 
 
-async def reject(session: AsyncSession, entry_id: int, reviewer_id: int) -> HitlQueue:
-    """Отклонить решение: кейс в память НЕ попадает."""
+async def reject(
+    session: AsyncSession, entry_id: int, reviewer_id: int,
+    comment: str | None = None,
+) -> HitlQueue:
+    """Отклонить решение: кейс в память НЕ попадает.
+
+    comment - обратная связь ревьюера: почему решение не принято
+    (материал для доработки; сохраняется в записи).
+    """
     entry = await get_entry(session, entry_id)
     if entry.status != _PENDING:
         raise StateConflictError(
@@ -132,6 +154,8 @@ async def reject(session: AsyncSession, entry_id: int, reviewer_id: int) -> Hitl
     entry.status = _REJECTED
     entry.reviewer_id = reviewer_id
     entry.reviewed_at = datetime.now(UTC)
+    if comment:
+        entry.comment = comment.strip()
     await session.commit()
     logger.info("HITL: отклонено id=%d", entry_id)
     return entry

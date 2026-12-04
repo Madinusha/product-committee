@@ -83,6 +83,8 @@ class DecisionCache(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     situation_hash: Mapped[str] = mapped_column(String(64), index=True)  # sha256(situation)
+    situation: Mapped[str | None] = mapped_column(Text, nullable=True)  # текст ситуации (для чата/журнала)
+    trace_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # трейс рассуждений агентов (NLP-2026)
     domain: Mapped[str] = mapped_column(String(32), default="unknown")
     decision_type: Mapped[str] = mapped_column(String(32), default="unknown")
     eval_mode: Mapped[str] = mapped_column(String(32), default="unknown")
@@ -107,6 +109,7 @@ class HitlQueue(Base):
     domain: Mapped[str] = mapped_column(String(32), default="general")
     critic_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending|approved|rejected
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)  # текстовая обратная связь ревьюера
     reviewer_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True
     )
@@ -115,4 +118,36 @@ class HitlQueue(Base):
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class EvaluationResult(Base):
+    """Результаты оценки качества (NLP-2026, этап 13): одна ячейка
+    (модель/режим, размер выборки) - метрики в JSON."""
+
+    __tablename__ = "evaluation_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    model_name: Mapped[str] = mapped_column(String(64), default="qwen2.5:7b")
+    mode: Mapped[str] = mapped_column(String(32), index=True)  # baseline | full | ...
+    sample_size: Mapped[int] = mapped_column(Integer, index=True)  # 20 | 50 | 100
+    metrics_json: Mapped[str] = mapped_column(Text)  # {"bleu": .., "chrf": .., ...}
+    evaluation_time: Mapped[float] = mapped_column(Float, default=0.0)  # секунды
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ModelComparison(Base):
+    """Сравнение режимов/моделей: winner - чей средний метрический ранг выше."""
+
+    __tablename__ = "model_comparisons"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    models_compared: Mapped[str] = mapped_column(Text)  # JSON-список "model:mode"
+    sample_size: Mapped[int] = mapped_column(Integer)
+    results_json: Mapped[str] = mapped_column(Text)  # метрики каждого участника
+    winner: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )

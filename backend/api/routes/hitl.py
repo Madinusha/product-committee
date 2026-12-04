@@ -7,6 +7,7 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 
 from backend.api.deps import CurrentUserDep, SessionDep, require_editor
 from backend.core.constants import KNOWN_DOMAINS
@@ -71,13 +72,27 @@ async def list_history(
     return HitlListResponse(entries=[HitlEntryResponse.model_validate(e) for e in entries])
 
 
+class ReviewFeedback(BaseModel):
+    """Обратная связь ревьюера (NLP-2026 feedback): комментарий и/или правка."""
+
+    comment: str | None = Field(default=None, max_length=2000)
+    decision_text: str | None = Field(default=None, max_length=8000)
+
+
 @router.post("/{entry_id}/approve", response_model=HitlDecisionResponse)
 async def approve_entry(
-    entry_id: int, session: SessionDep, user: EditorUserDep
+    entry_id: int, session: SessionDep, user: EditorUserDep,
+    payload: ReviewFeedback | None = None,
 ) -> HitlDecisionResponse:
-    """Подтвердить решение: кейс попадает в Decision Memory (editor/admin)."""
+    """Подтвердить решение: кейс попадает в Decision Memory (editor/admin).
+
+    Тело опционально: комментарий ревьюера и/или исправленный текст решения
+    (в память пойдёт исправленная версия).
+    """
+    payload = payload or ReviewFeedback()
     entry, created = await hitl_service.approve(
-        session, entry_id, reviewer_id=user.id, reviewer_name=user.username
+        session, entry_id, reviewer_id=user.id, reviewer_name=user.username,
+        comment=payload.comment, decision_text=payload.decision_text,
     )
     if created:
         # связка HITL -> переиндексация (этап 11): кейс должен попасть в retrieval
@@ -96,7 +111,14 @@ async def approve_entry(
 
 @router.post("/{entry_id}/reject", response_model=HitlEntryResponse)
 async def reject_entry(
-    entry_id: int, session: SessionDep, user: EditorUserDep
+    entry_id: int, session: SessionDep, user: EditorUserDep,
+    payload: ReviewFeedback | None = None,
 ) -> HitlQueue:
-    """Отклонить решение: в Decision Memory не попадает (editor/admin)."""
-    return await hitl_service.reject(session, entry_id, reviewer_id=user.id)
+    """Отклонить решение: в Decision Memory не попадает (editor/admin).
+
+    comment - обратная связь ревьюера: почему решение не принято.
+    """
+    payload = payload or ReviewFeedback()
+    return await hitl_service.reject(
+        session, entry_id, reviewer_id=user.id, comment=payload.comment
+    )
