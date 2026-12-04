@@ -1,0 +1,35 @@
+name: CI
+
+# NLP-2026 бонус: автозапуск тестов и линтера на каждый push/PR в main
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Установить Poetry
+        run: pipx install poetry
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+
+      - name: Установить зависимости
+        run: poetry install --no-root
+
+      - name: Ruff (линтер)
+        run: poetry run ruff check backend scripts tests
+
+      - name: Pytest (unit + integration, внешние сервисы замоканы)
+        run: poetry run python -m pytest
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./ci.db
+          JWT_SECRET: ci-secret-not-for-production-0123456789abcdef
+          LLM_ENGINE: ollama  # вызовы LLM в тестах мокаются, реальный движок не нужен

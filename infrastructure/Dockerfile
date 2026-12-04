@@ -1,7 +1,9 @@
 # Multi-stage: builder ставит зависимости через Poetry, runtime забирает готовый venv
 FROM python:3.12-slim AS builder
 
-ENV POETRY_VERSION=2.1.3 \
+# 2.5.1: poetry.lock сгенерирован этой версией - 2.1.3 считает content-hash
+# иначе и падает с "pyproject.toml changed significantly since poetry.lock"
+ENV POETRY_VERSION=2.5.1 \
     POETRY_NO_INTERACTION=1 \
     POETRY_VIRTUALENVS_IN_PROJECT=1
 

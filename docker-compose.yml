@@ -35,18 +35,24 @@ services:
     image: ollama/ollama:latest
     volumes:
       - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   ollama-init:
     image: ollama/ollama:latest
     depends_on:
-      - ollama
+      ollama:
+        condition: service_healthy
     volumes:
       - ollama_data:/root/.ollama
     environment:
       OLLAMA_HOST: http://ollama:11434
-    # registry.ollama.ai недоступен из ряда сетей - модель берём из HuggingFace
-    # (однофайловый GGUF, sharded-теги Ollama пока не умеет собирать)
-    entrypoint: ["/bin/sh", "-c", "ollama pull hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M && echo 'модель загружена'"]
+    # pull требует сеть до registry.ollama.ai; если модель уже лежит в
+    # volume (например, перенесена с хоста) - считаем инициализацию успешной
+    entrypoint: ["/bin/sh", "-c", "ollama pull qwen2.5:7b && echo 'модель загружена' || (ollama list | grep -q qwen2.5:7b && echo 'модель уже в volume, сеть не нужна') || exit 1"]
     restart: "no"
 
   app:
@@ -59,7 +65,6 @@ services:
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
       OLLAMA_BASE_URL: http://ollama:11434
-      OLLAMA_MODEL: hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M
       DEBUG: "false"
     depends_on:
       db:
@@ -68,8 +73,8 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
-      ollama-init:
-        condition: service_completed_successfully
+      ollama:
+        condition: service_healthy
     stop_grace_period: 300s
     command: ["sh", "-c", "python -c 'import asyncio; from backend.db.engine import init_db; asyncio.run(init_db())' && python run.py"]
 
