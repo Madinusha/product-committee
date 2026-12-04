@@ -15,9 +15,13 @@ import streamlit as st
 import yaml
 from lib import api_request, auth_guard
 
-st.set_page_config(page_title="Беседа команды", page_icon=None, layout="wide")
+st.set_page_config(page_title="Беседа команды", page_icon=None, layout="wide", initial_sidebar_state="expanded")
 auth_guard()
 st.title(" Беседа команды")
+
+st.markdown(
+    'Обсуждение агентов в виде рабочей переписки. Выберите готовое решение из журнала или задайте новую ситуацию — ниже появится чат: каждый агент говорит в своём характере, '
+    'а документы прикладывает вложениями.')
 
 ROLES = [("supervisor", "ведёт обсуждение"), ("analyst", "готовит черновик"),
          ("validator", "проверяет стандарты"), ("critic", "оценивает решение"),

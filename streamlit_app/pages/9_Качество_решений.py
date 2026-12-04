@@ -9,9 +9,13 @@ import plotly.graph_objects as go
 import streamlit as st
 from lib import api_request, auth_guard
 
-st.set_page_config(page_title="Качество решений", page_icon=None, layout="wide")
+st.set_page_config(page_title="Качество решений", page_icon=None, layout="wide", initial_sidebar_state="expanded")
 auth_guard()
 st.title(" Оценка качества решений")
+
+st.markdown(
+    'Насколько тексты решений близки к эталонным. Каждый режим сравнивается с эталонами по метрикам BLEU, '
+    'chrF, ROUGE-L, METEOR — так видно, какой состав команды пишет лучше.')
 st.markdown(
     "Текстовые метрики решений против эталонов (BLEU, chrF, ROUGE-L, METEOR, EM). "
     "Выборка фиксирована seed=42: 20 ⊂ 50 ⊂ 100 - результаты сравнимы между запусками."

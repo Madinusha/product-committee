@@ -6,9 +6,13 @@
 import streamlit as st
 from lib import api_request, auth_guard
 
-st.set_page_config(page_title="Лог рассуждений", page_icon=None, layout="wide")
+st.set_page_config(page_title="Лог рассуждений", page_icon=None, layout="wide", initial_sidebar_state="expanded")
 auth_guard()
 st.title(" Лог рассуждений агентов")
+
+st.markdown(
+    'Что делал каждый агент по шагам: какой запрос он получил и что ответил. Это сырые ответы модели без прикрас — чтобы проверить, '
+    'что решение не выдумано.')
 st.markdown(
     "Пошаговая трассировка: что увидел каждый агент (промпт) и что ответил "
     "(сырой ответ модели). Это фундамент трассировки LLM-вызовов из задания."

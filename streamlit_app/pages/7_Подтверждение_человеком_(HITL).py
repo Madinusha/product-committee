@@ -6,9 +6,13 @@
 import streamlit as st
 from lib import api_request, auth_guard
 
-st.set_page_config(page_title="HITL-очередь", page_icon=None)
+st.set_page_config(page_title="HITL-очередь", page_icon=None, initial_sidebar_state="expanded")
 auth_guard()
 st.title(" Human-in-the-Loop: очередь подтверждений")
+
+st.markdown(
+    'Очередь на подтверждение человеком: решения ждут, '
+    'пока вы не выберете «Принять» или «Отклонить». Можно написать комментарий и вписать исправленный текст решения — он сохранится в память решений.')
 
 response = api_request("GET", "/hitl/pending")
 if response.status_code == 403:
@@ -23,10 +27,36 @@ if not entries:
     st.success("Очередь пуста - все решения обработаны.")
     st.stop()
 
+st.caption(f"В очереди: {len(entries)}")
+
+
+def when(iso: str) -> str:
+    """Дата поступления по местному времени и в скобках - сколько прошло («28.11.2026 12:56 (6 дн 12 ч назад)»)."""
+    from datetime import UTC, datetime
+
+    moment = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    minutes = int((datetime.now(UTC) - moment.astimezone(UTC)).total_seconds() // 60)
+    if minutes < 1:
+        elapsed = "только что"
+    elif minutes < 60:
+        elapsed = f"{minutes} мин назад"
+    elif minutes < 24 * 60:
+        elapsed = f"{minutes // 60} ч {minutes % 60} мин назад"
+    else:
+        elapsed = f"{minutes // 1440} дн {(minutes % 1440) // 60} ч назад"
+    return f"{moment.astimezone():%d.%m.%Y %H:%M} ({elapsed})"
+
+
 for entry in entries:
-    with st.expander(f"#{entry['id']} [{entry['domain']}] score={entry['critic_score']}"):
+    situation = " ".join(entry["situation"].split())
+    title = (f"№{entry['id']} · {situation[:90]}{'…' if len(situation) > 90 else ''} · "
+             f"оценка {entry['critic_score']} · {when(entry['created_at'])}")
+    with st.expander(title):
         st.markdown(f"**Ситуация:** {entry['situation']}")
         st.markdown(f"**Решение:** {entry['decision']}")
+        st.caption(f"Домен: {entry['domain']}")
         comment = st.text_area(
             "Комментарий ревьюера (что не так / что исправить)",
             key=f"comment-{entry['id']}", height=80,

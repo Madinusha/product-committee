@@ -6,15 +6,21 @@
 import streamlit as st
 from lib import api_request, auth_guard
 
-st.set_page_config(page_title="Журнал решений", page_icon=None, layout="wide")
+st.set_page_config(page_title="Журнал решений", page_icon=None, layout="wide", initial_sidebar_state="expanded")
 auth_guard()
 st.title(" Журнал готовых решений")
+
+st.markdown(
+    'Все готовые решения в одном месте: текст, оценка, '
+    'режим и дата. Здесь можно показать результат без ожидания, а из решения — перейти в чат команды.')
 st.markdown(
     "Решения, которые комитет уже выработал (кэш): полный текст, оценка Critic, "
     "режим, домен. Новые решения появляются здесь после каждого запроса на стр. Решение."
 )
 
-offset = st.number_input("Смещение", min_value=0, value=0, step=20)
+page = st.number_input("Страница", min_value=1, value=1, step=1,
+                      help="На странице 20 решений")
+offset = (page - 1) * 20
 response = api_request("GET", f"/admin/decisions?offset={offset}&limit=20")
 
 if response.status_code != 200:
