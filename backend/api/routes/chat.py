@@ -37,6 +37,7 @@ class ChatRequest(BaseModel):
     mode: str = "full"
     # кастомные участники; иначе - стандартный состав комитета
     personas: list[dict] | None = None
+    force: bool = False  # пересобрать беседу заново, даже если готовая уже сохранена
 
 
 async def _ollama_generate(prompt: str, system: str) -> str:
@@ -132,12 +133,26 @@ async def chat(payload: ChatRequest, session: SessionDep) -> dict:
     documents = documents_from_trace(calls)
     if decision:
         documents["Итоговое решение"] = decision
-    messages = await dramatize(facts, personas, set(documents), situation)
-    return {
+
+    result = {
         "personas": personas,
-        "messages": messages,
+        "messages": [],
         "documents": documents,
         "situation": situation,
         "decision": decision,
         "trace_calls": len(calls),
+        "cached": False,
     }
+    # готовая беседа отдаётся мгновенно - но только для стандартного состава участников:
+    # с кастомными персонажами реплики пишутся заново
+    stored = None
+    if payload.cache_id is not None and not payload.personas and not payload.force and row.chat_json:
+        stored = json.loads(row.chat_json)
+    if stored and stored.get("messages"):
+        result.update(messages=stored["messages"], cached=True)
+        return result
+    result["messages"] = await dramatize(facts, personas, set(documents), situation)
+    if payload.cache_id is not None and not payload.personas:
+        row.chat_json = json.dumps({"messages": result["messages"]}, ensure_ascii=False)
+        await session.commit()
+    return result

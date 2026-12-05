@@ -413,3 +413,79 @@ async def test_ollama_generate_maps_connection_error_to_503(respx_mock):
     with pytest.raises(HTTPException) as exc:
         await _ollama_generate("промпт", "системный")
     assert exc.value.status_code == 503
+
+
+
+async def _admin_headers(client):
+    import httpx
+
+    token = httpx.post  # noqa: F841 - заглушка, чтобы импорт не считался неиспользуемым
+    reg = await client.post("/auth/register", json={
+        "email": "boss@vpc.dev", "username": "boss", "password": "Boss-2026!!",
+    })
+    login = await client.post("/auth/login", json={"email": "boss@vpc.dev", "password": "Boss-2026!!"})
+    assert reg.status_code in (201, 409) and login.status_code == 200, (reg.text, login.text)
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+async def _seed_traced(client, db_session_factory, chat_json=None):
+    import json
+
+    from backend.db.models import DecisionCache
+
+    async with db_session_factory() as session:
+        session.add(DecisionCache(
+            situation_hash="c" * 64, domain="general", decision_type="unknown", eval_mode="full",
+            engine="ollama", model="m", decision="Решение по ситуации", critic_score=8.0,
+            situation="Ситуация для беседы команды", trace_json=json.dumps({"calls": []}),
+            chat_json=chat_json,
+        ))
+        await session.commit()
+
+
+async def test_chat_is_stored_and_served_from_cache(client, db_session_factory, monkeypatch):
+    """Первый вызов собирает беседу и сохраняет; второй отдаёт мгновенно без LLM."""
+    from backend.api.routes import chat as chat_route
+
+    await _seed_traced(client, db_session_factory)
+    calls = {"n": 0}
+
+    async def fake_dramatize(facts, personas, expected_docs, situation):
+        calls["n"] += 1
+        return [{"name": "Аналитик", "text": "Собираю черновик решения"}]
+
+    monkeypatch.setattr(chat_route, "dramatize", fake_dramatize)
+    first = await client.post("/chat", json={"cache_id": 1})
+    assert first.status_code == 200 and first.json()["cached"] is False
+    second = await client.post("/chat", json={"cache_id": 1})
+    assert second.json()["cached"] is True and calls["n"] == 1
+    assert second.json()["messages"] == first.json()["messages"]
+    admin = await _admin_headers(client)
+    entries = (await client.get("/admin/decisions", headers=admin)).json()["entries"]
+    assert entries[0]["has_chat"] is True
+
+
+async def test_cached_chat_is_bypassed_for_custom_personas_or_force(client, db_session_factory, monkeypatch):
+    import json
+
+    from backend.api.routes import chat as chat_route
+
+    await _seed_traced(
+        client, db_session_factory,
+        chat_json=json.dumps({"messages": [{"name": "А", "text": "Старая реплика"}]}),
+    )
+    calls = {"n": 0}
+
+    async def fake_dramatize(facts, personas, expected_docs, situation):
+        calls["n"] += 1
+        return [{"name": "Б", "text": "Новая реплика"}]
+
+    monkeypatch.setattr(chat_route, "dramatize", fake_dramatize)
+    assert (await client.post("/chat", json={"cache_id": 1})).json()["cached"] is True
+    custom = [{"имя": "Штурман", "agent": "supervisor", "роль": "тимлид", "style": ""}]
+    assert (await client.post("/chat", json={"cache_id": 1, "personas": custom})).json()["cached"] is False
+    forced = await client.post("/chat", json={"cache_id": 1, "force": True})
+    assert forced.json()["cached"] is False and calls["n"] == 2
+    assert forced.json()["messages"] == [{"name": "Б", "text": "Новая реплика"}]
+
+

@@ -85,12 +85,12 @@ PAGES = [
     ("Глоссарий", "pages/5_Глоссарий.py", ADMINS),
     ("Кейсы", "pages/6_Кейсы.py", ADMINS),
     ("Подтверждение человеком (HITL)", "pages/7_Подтверждение_человеком_(HITL).py", EDITORS),
-    ("Подтверждение ролей", "pages/13_Подтверждение_ролей.py", EDITORS),
     ("Проверка системы (Evaluation)", "pages/8_Проверка_системы_(Evaluation).py", ADMINS),
     ("Качество решений", "pages/9_Качество_решений.py", ALL),
     ("Лог рассуждений", "pages/10_Лог_рассуждений.py", EDITORS),
     ("Журнал решений", "pages/11_Журнал_решений.py", ADMINS),
     ("Беседа команды", "pages/12_Беседа_команды.py", ADMINS),
+    ("Подтверждение ролей", "pages/13_Подтверждение_ролей.py", EDITORS),
 ]
 
 
@@ -121,6 +121,10 @@ _SIDEBAR_CSS = """
 [data-testid="stSidebarContent"] > div > div > [data-testid="stVerticalBlock"] > div:last-child {
     margin-top: auto;
 }
+/* штатная навигация Streamlit скрыта: меню рисует _render_menu (с цветами ролей) */
+[data-testid="stSidebarNav"], [data-testid="stSidebarNavItems"] {
+    display: none;
+}
 </style>
 """
 
@@ -129,7 +133,6 @@ def _render_menu(current: str | None, role: str) -> None:
     """Меню в сайдбаре: доступные вкладки - кнопки, недоступные - серые с подсказкой;
     внизу - кто вошёл (цвет по роли) и кнопка «Выйти»."""
     user = st.session_state.get("user") or {}
-    st.sidebar.markdown(_SIDEBAR_CSS, unsafe_allow_html=True)
     st.sidebar.markdown("**Виртуальный продуктовый комитет**")
     for title, path, roles in PAGES:
         active = path == current
@@ -163,6 +166,7 @@ def _render_menu(current: str | None, role: str) -> None:
 
 def auth_guard() -> None:
     """Пускает дальше только авторизованным и только на страницы, разрешённые роли."""
+    st.sidebar.markdown(_SIDEBAR_CSS, unsafe_allow_html=True)  # и на экране входа
     if st.session_state.get("token") and st.session_state.get("user"):
         role = st.session_state["user"].get("role", "user")
         current = _current_page()
@@ -182,7 +186,11 @@ def auth_guard() -> None:
             # а текст рисуется под ней
             with col.container(border=True):
                 st.markdown(f":{ROLE_COLORS[role]}[**{ROLE_NAMES[role].capitalize()}**]")
-                st.caption(ROLE_RIGHTS[role])
+                # подпись фиксированной высоты: иначе кнопки «Войти» стоят на разной высоте
+                st.markdown(
+                    f'<div style="min-height:3.4em;font-size:0.875rem;color:#808495;">'
+                    f'{ROLE_RIGHTS[role]}</div>', unsafe_allow_html=True,
+                )
                 if st.button("Войти", key=f"quick-{role}", type="primary", use_container_width=True):
                     _login(*dev)
     with st.form("login"):

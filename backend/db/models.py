@@ -84,6 +84,11 @@ class DecisionCache(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     situation_hash: Mapped[str] = mapped_column(String(64), index=True)  # sha256(situation)
     situation: Mapped[str | None] = mapped_column(Text, nullable=True)  # текст ситуации (для чата/журнала)
+    # беседа команды по этому решению (стандартный состав участников): один раз собрали -
+    # отдаём мгновенно
+    chat_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # беседа команды по этому решению (стандартный состав участников): один раз собрали -
+    # отдаём мгновенно
     trace_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # трейс рассуждений агентов (NLP-2026)
     domain: Mapped[str] = mapped_column(String(32), default="unknown")
     decision_type: Mapped[str] = mapped_column(String(32), default="unknown")

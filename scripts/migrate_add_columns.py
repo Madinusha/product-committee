@@ -22,6 +22,7 @@ COLUMNS: list[tuple[str, str, str]] = [
     ("hitl_queue", "comment", "TEXT"),          # обратная связь ревьюера (NLP-2026)
     ("decisions_cache", "situation", "TEXT"),   # текст ситуации для журнала/чата
     ("decisions_cache", "trace_json", "TEXT"),  # трейс рассуждений агентов
+    ("decisions_cache", "chat_json", "TEXT"),  # готовая беседа команды
 ]
 
 

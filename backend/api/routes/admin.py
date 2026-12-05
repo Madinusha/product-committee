@@ -155,6 +155,7 @@ async def list_decisions(
                 "decision": r.decision,
                 "situation": r.situation,
                 "has_trace": bool(r.trace_json),
+                "has_chat": bool(r.chat_json),  # беседа команды уже собрана
             }
             for r in rows
         ],

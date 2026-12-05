@@ -1,33 +1,40 @@
-"""Страница 12: беседа команды - рассуждения агентов в форме рабочего чата.
+"""Страница 12: беседа команды - обсуждение агентов в форме рабочего чата.
 
-Три входа в чат:
-  1. Из Журнала решений (кнопка "Показать беседу" на стр. 11 или выбор здесь) -
-     трейс уже сохранён, беседа собирается одним LLM-вызовом.
-  2. Новая ситуация - полный цикл агентов + беседа (CPU: ~5-7 мин).
-  3. Готовый YAML-сценарий из папки scenarios/ (участники и ситуация из файла).
-
-Участников можно переназначить в конструкторе: имя, роль и характер -
-факты (оценки, замечания, решения) всегда остаются из реального прогона.
+Решение и беседа - разное. Решение - результат работы агентов (журнал решений).
+Беседа - рабочий чат, который модель пишет по факам этого решения (оценки,
+замечания, документы из трейса). Отсюда три раздела:
+  1. История бесед - уже собранные беседы; открываются мгновенно, состав
+     участников тот же, что был при сборке.
+  2. Беседа из решения - выбрать решение из журнала и собрать по нему беседу
+     (один LLM-вызов; со стандартным составом она попадает в историю).
+  3. Новая ситуация - полный цикл агентов + беседа (CPU: ~5-7 мин), можно с
+     готовым YAML-сценарием из папки scenarios/.
 """
+import threading
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import streamlit as st
 import yaml
-from lib import api_request, auth_guard
+from chat_view import render_chat
+from lib import API_URL, api_request, auth_guard
 
 st.set_page_config(page_title="Беседа команды", page_icon=None, layout="wide", initial_sidebar_state="expanded")
 auth_guard()
 st.title(" Беседа команды")
 
 st.markdown(
-    'Обсуждение агентов в виде рабочей переписки. Выберите готовое решение из журнала '
-    'или задайте новую ситуацию — ниже появится чат: каждый агент говорит в своём характере, '
-    'а документы прикладывает вложениями.')
+    'Решение принимают агенты на странице «Решение», а **беседа** — это рабочий чат: модель '
+    'переписывает их обсуждение по фактам принятого решения. В истории лежат уже собранные '
+    'беседы, либо можно собрать новую по решению из журнала или по новой ситуации.')
 
 ROLES = [("supervisor", "ведёт обсуждение"), ("analyst", "готовит черновик"),
          ("validator", "проверяет стандарты"), ("critic", "оценивает решение"),
          ("editor", "дорабатывает по замечаниям")]
 SCENARIOS_DIR = Path(__file__).resolve().parents[2] / "scenarios"
+SECTIONS = ["💬 История бесед", "🧩 Беседа из решения", "🆕 Новая ситуация"]
 
 
 def load_personas() -> list[dict]:
@@ -72,73 +79,175 @@ def edit_personas(defaults: list[dict], key: str) -> list[dict]:
     return result
 
 
-def show_chat(data: dict, role_avatars: dict[str, str]) -> None:
-    """Рендер беседы: устные реплики + документы-вложения из трейса."""
-    # st.chat_message не принимает hex-цвет как avatar - только эмодзи/иконку/картинку;
-    # у персонажа без avatar берём эмодзи по его роли (agent)
-    avatars = {
-        p["имя"]: p.get("avatar") or role_avatars.get(p.get("agent"))
-        for p in data.get("personas") or []
-    }
-    avatars = {name: avatar for name, avatar in avatars.items() if avatar}
-    documents = data.get("documents") or {}
-    st.caption(
-        f"Ситуация: {data.get('situation', '')} · {data.get('trace_calls', '?')} "
-        "LLM-вызовов в исходном цикле. Реплики - пересказ LLM по фактам прогона, "
-        "документы 📎 - дословные тексты агентов."
-    )
-    for message in data.get("messages") or []:
-        name, text = message.get("name", "?"), message.get("text", "")
-        with st.chat_message(name, avatar=avatars.get(name)):
-            # Streamlit показывает только аватар - имя пишем сами, чтобы было
-            # видно говорящего (тем более при кастомных персонажах)
-            st.markdown(f"**{name}**")
-            if text.startswith("[прикрепил документ:") and text.endswith("]"):
-                title = text[len("[прикрепил документ:"):-1].strip()
-                st.markdown(f"📎 прикрепил документ: **{title}**")
-                with st.expander(f"Открыть документ: {title}"):
-                    st.text(documents.get(title, "Документ не найден в трейсе"))
-            else:
-                st.write(text)
-
-
-# --- конструктор участников ---
 personas_default = load_personas()
 scenarios = load_scenarios()
 
-tab_journal, tab_new = st.tabs(["💬 Из журнала решений", "🆕 Новая ситуация"])
 
-with tab_journal:
-    response = api_request("GET", "/admin/decisions?limit=50")
-    preset_id = st.session_state.pop("chat_source_id", None)  # переход со стр. 11
-    if response.status_code != 200:
-        st.error(f"Ошибка API ({response.status_code}): {response.text[:200]}")
+def default_personas(personas: list[dict]) -> bool:
+    """Участники не менялись в конструкторе - тогда беседа кладётся в историю."""
+    defaults = {p.get("agent"): p for p in personas_default}
+    for p in personas:
+        d = defaults.get(p["agent"], {})
+        hint = dict(ROLES).get(p["agent"], "")
+        same = (p["имя"], p["роль"], p["style"])
+        base = (d.get("имя", p["agent"]), d.get("роль", hint), d.get("style") or "")
+        if same != base:
+            return False
+    return True
+
+
+def start_chat(payload: dict, section: int) -> None:
+    """Запрос к API в фоновой теме: страница не блокируется, беседу можно отменить."""
+    token = st.session_state["token"]
+    job = {"resp": None, "started": time.time(), "cache_id": payload.get("cache_id")}
+    st.session_state["chat_job"] = job
+    # чей результат покажем, когда придёт; прежняя беседа к новой задаче не относится
+    st.session_state["chat_shown"] = (section, payload.get("cache_id") or "new")
+    st.session_state.pop("chat_data", None)
+
+    def run() -> None:
+        try:
+            job["resp"] = httpx.post(f"{API_URL}/chat", json=payload, timeout=1500,
+                                     headers={"Authorization": f"Bearer {token}"})
+        except Exception as e:  # сеть пропала - показываем как ошибку, поток не роняем
+            job["resp"] = httpx.Response(502, text=str(e))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+@st.fragment(run_every=1.0)
+def job_box(section: int) -> None:
+    """Идёт сборка: секундомер и «Отмена»; закончилась - показать результат."""
+    job = st.session_state.get("chat_job")
+    if not job:
+        return
+    if job["resp"] is None:
+        c_info, c_cancel = st.columns([5, 1])
+        c_info.info(f"⏳ Собираю беседу… {int(time.time() - job['started'])} с. "
+                    "Страница свободна - можно открывать другие вкладки.")
+        if c_cancel.button("Отмена", key=f"chat-cancel-{section}"):
+            # поздний ответ игнорируется; на сервере вызов LLM всё равно доходит
+            # до конца, и беседа попадает в историю
+            st.session_state.pop("chat_job")
+            st.session_state["chat_shown"] = None
+            st.rerun()
+        return
+    response = job["resp"]
+    st.session_state.pop("chat_job")
+    if response.status_code == 200:
+        st.session_state["chat_data"] = response.json()
     else:
-        rows = [e for e in response.json()["entries"] if e.get("has_trace")]
-        stale = sum(1 for e in response.json()["entries"] if not e.get("has_trace"))
-        if stale:
-            st.caption(f"Ещё {stale} реш. без трейса (созданы до включения трассировки).")
-        if not rows:
-            st.info("Нет решений с трейсами - примите решение на стр. «Решение».")
-        else:
-            labels = {e["id"]: f"#{e['id']} · {e['eval_mode']} · "
-                               f"{(e.get('situation') or '')[:60]}" for e in rows}
-            options = list(labels)
-            index = options.index(preset_id) if preset_id in options else 0
-            pick = st.selectbox("Решение из журнала", options, index=index,
-                                format_func=lambda i: labels[i])
-            with st.expander("🎭 Участники (стандартный комитет или свои)"):
-                personas = edit_personas(personas_default, key="journal")
-            if st.button("💬 Собрать беседу по этому решению", type="primary") or preset_id:
-                with st.spinner("Собираю беседу из трейса (один LLM-вызов: на CPU 2-8 мин, на GPU - секунды)..."):
-                    chat = api_request("POST", "/chat",
-                                       json={"cache_id": pick, "personas": personas})
-                if chat.status_code == 200:
-                    st.session_state["chat_data"] = chat.json()
-                else:
-                    st.error(f"Ошибка API ({chat.status_code}): {chat.text[:200]}")
+        st.session_state["chat_error"] = f"Ошибка API ({response.status_code}): {response.text[:200]}"
+    st.rerun()
 
-with tab_new:
+
+def show_details(entry: dict) -> None:
+    """Карточка решения: ситуация, само решение, оценка, режим и дата."""
+    when = entry.get("created_at")
+    if when:
+        when = datetime.fromisoformat(when.replace("Z", "+00:00"))
+        when = (when if when.tzinfo else when.replace(tzinfo=UTC)).astimezone()
+    with st.container(border=True):
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Оценка критика", f"{entry['critic_score']:.0f}/10" if entry.get("critic_score")
+                  is not None else "—")
+        c2.metric("Режим", entry.get("eval_mode") or "—")
+        c3.metric("Принято", when.strftime("%d.%m.%Y %H:%M") if when else "—")
+        st.markdown("**Ситуация**")
+        st.write(entry.get("situation") or "—")
+        st.markdown("**Решение**")
+        with st.expander("Показать текст решения", expanded=True):
+            st.markdown(entry.get("decision") or "—")
+
+
+def show_stored(cache_id: int) -> bool:
+    """Открыть сохранённую беседу (мгновенно). True - если показываем её сейчас."""
+    if st.session_state.get("chat_shown") != (0, cache_id) or not st.session_state.get("chat_data"):
+        chat = api_request("POST", "/chat", json={"cache_id": cache_id})
+        if chat.status_code != 200:
+            st.error(f"Ошибка API ({chat.status_code}): {chat.text[:200]}")
+            return False
+        st.session_state["chat_data"] = chat.json()
+        st.session_state["chat_shown"] = (0, cache_id)
+    return True
+
+
+response = api_request("GET", "/admin/decisions?limit=50")
+if response.status_code != 200:
+    st.error(f"Ошибка API ({response.status_code}): {response.text[:200]}")
+    st.stop()
+entries = response.json()["entries"]
+traced = [e for e in entries if e.get("has_trace")]
+history = [e for e in traced if e.get("has_chat")]  # новые сверху, как в журнале
+no_trace = sum(1 for e in entries if not e.get("has_trace"))
+if no_trace:
+    st.caption(f"Ещё {no_trace} реш. без трейса (созданы до включения трассировки) - "
+               "по ним беседу не собрать.")
+
+# переход со стр. «Журнал решений»: открыть это решение (в истории или для сборки)
+preset = st.session_state.pop("chat_source_id", None)
+if preset is not None:
+    in_history = any(e["id"] == preset for e in history)
+    st.session_state["chat_section"] = 0 if in_history else 1
+    # иначе список держит прежнее значение; ключ - только если решение есть в списке
+    for key, rows in (("chat_pick_history", history), ("chat_pick_build", traced)):
+        if any(e["id"] == preset for e in rows):
+            st.session_state[key] = preset
+    st.rerun()  # значение переключателя применяется со следующего прохода
+section = SECTIONS.index(st.radio("Раздел", SECTIONS, key="chat_section",
+                                  label_visibility="collapsed", horizontal=True))
+
+pick = None
+if section == 0:
+    if not history:
+        st.info("История бесед пуста. Соберите первую беседу из решения — раздел "
+                "«Беседа из решения».")
+    else:
+        st.caption(f"Сохранённых бесед: {len(history)}. Участники — те же, что были при сборке.")
+        labels = {e["id"]: f"#{e['id']} · {(e.get('situation') or '')[:70]}" for e in history}
+        pick = st.selectbox("Беседа", list(labels), key="chat_pick_history",
+                            format_func=lambda i: labels[i])
+        entry = next(e for e in history if e["id"] == pick)
+        show_details(entry)
+        if st.button("💬 Показать беседу", type="primary", key="chat-show") or preset == pick:
+            if show_stored(pick):
+                st.session_state["chat_show_now"] = True
+        if st.session_state.get("chat_show_now") and st.session_state.get("chat_shown") == (0, pick):
+            st.divider()
+            render_chat(st.session_state["chat_data"], {})
+
+elif section == 1:
+    if not traced:
+        st.info("Нет решений с трейсом - примите решение на странице «Решение».")
+    else:
+        st.caption("Беседа собирается по сохранённому решению: один вызов LLM, на CPU 2-8 мин. "
+                   "Со стандартными участниками она попадает в историю.")
+        labels = {e["id"]: f"{'💬' if e.get('has_chat') else '—'} #{e['id']} · "
+                           f"{(e.get('situation') or '')[:70]}" for e in traced}
+        pick = st.selectbox("Решение из журнала", list(labels), key="chat_pick_build",
+                            format_func=lambda i: labels[i])
+        entry = next(e for e in traced if e["id"] == pick)
+        show_details(entry)
+        if entry.get("has_chat"):
+            st.info("Беседа по этому решению уже есть в истории. Новая сборка заменит её.")
+        with st.expander("🎭 Участники (по умолчанию — стандартный комитет)"):
+            personas = edit_personas(personas_default, key="build")
+        custom = not default_personas(personas)
+        if custom:
+            st.caption("Свои участники: беседа пишется заново и в историю не попадает.")
+        title = "💬 Собрать беседу со своими участниками" if custom else "💬 Собрать беседу"
+        if st.button(title, type="primary", key="chat-build"):
+            payload = {"cache_id": pick, "force": True}
+            if custom:
+                payload["personas"] = personas
+            start_chat(payload, 1)
+            st.rerun()
+        job_box(1)
+        if st.session_state.get("chat_shown") == (1, pick) and st.session_state.get("chat_data"):
+            st.divider()
+            render_chat(st.session_state["chat_data"], {})
+
+else:
     scenario_names = ["— без сценария —"] + list(scenarios)
     scenario_name = st.selectbox("Готовый сценарий (scenarios/*.yaml)", scenario_names)
     scenario = scenarios.get(scenario_name) if scenario_name != "— без сценария —" else None
@@ -164,17 +273,13 @@ with tab_new:
         if len(situation.strip()) < 10:
             st.error("Опишите ситуацию подробнее (минимум 10 символов)")
         else:
-            with st.spinner("Полный цикл агентов + беседа (CPU: 5-7 мин)..."):
-                chat = api_request("POST", "/chat", json={
-                    "situation": situation.strip(), "domain": domain, "mode": mode,
-                    "personas": personas,
-                })
-            if chat.status_code == 200:
-                st.session_state["chat_data"] = chat.json()
-            else:
-                st.error(f"Ошибка API ({chat.status_code}): {chat.text[:200]}")
+            start_chat({"situation": situation.strip(), "domain": domain, "mode": mode,
+                        "personas": personas}, 2)
+            st.rerun()
+    job_box(2)
+    if st.session_state.get("chat_shown") == (2, "new") and st.session_state.get("chat_data"):
+        st.divider()
+        render_chat(st.session_state["chat_data"], {})
 
-if st.session_state.get("chat_data"):
-    st.divider()
-    show_chat(st.session_state["chat_data"],
-              {p.get("agent"): p["avatar"] for p in personas_default if p.get("avatar")})
+if error := st.session_state.pop("chat_error", None):
+    st.error(error)

@@ -17,14 +17,13 @@ st.navigation(
         st.Page("pages/5_Глоссарий.py", title="Глоссарий"),
         st.Page("pages/6_Кейсы.py", title="Кейсы"),
         st.Page("pages/7_Подтверждение_человеком_(HITL).py", title="Подтверждение человеком (HITL)"),
-        st.Page("pages/13_Подтверждение_ролей.py", title="Подтверждение ролей"),
         st.Page("pages/8_Проверка_системы_(Evaluation).py", title="Проверка системы (Evaluation)"),
         st.Page("pages/9_Качество_решений.py", title="Качество решений"),
         st.Page("pages/10_Лог_рассуждений.py", title="Лог рассуждений"),
         st.Page("pages/11_Журнал_решений.py", title="Журнал решений"),
         st.Page("pages/12_Беседа_команды.py", title="Беседа команды"),
+        st.Page("pages/13_Подтверждение_ролей.py", title="Подтверждение ролей"),
     ]},
     # своё меню с подсветкой ролей рисует lib._render_menu; штатное скрыто
     position="hidden",
-    expanded=True,
 ).run()
