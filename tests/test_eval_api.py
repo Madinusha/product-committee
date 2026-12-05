@@ -12,7 +12,6 @@ from backend.eval.text_metrics import (
     normalize,
 )
 
-
 # --- нормализация и EM ---
 
 def test_normalize_collapses_ws_and_case():

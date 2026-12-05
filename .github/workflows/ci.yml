@@ -31,5 +31,5 @@ jobs:
         run: poetry run python -m pytest
         env:
           DATABASE_URL: sqlite+aiosqlite:///./ci.db
-          JWT_SECRET: ci-secret-not-for-production-0123456789abcdef
-          LLM_ENGINE: ollama  # вызовы LLM в тестах мокаются, реальный движок не нужен
+          # JWT_SECRET и LLM_ENGINE не задаём: тесты проверяют значения по умолчанию
+          # (dev-секрет, движок auto), вызовы LLM в тестах замоканы
