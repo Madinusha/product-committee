@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Рендер трейса рассуждений (docs/trace.json) в HTML с раскрывающимися промптами."""
 import html
 import json
@@ -41,7 +40,7 @@ def sub(label: str, text: str, open_: bool = False) -> str:
 
 d = json.loads(Path(sys.argv[1] if len(sys.argv) > 1 else "docs/trace.json").read_text(encoding="utf-8"))
 
-parts = [f"<h1>Рассуждения агентов: полный трейс</h1>",
+parts = ["<h1>Рассуждения агентов: полный трейс</h1>",
          f"<p><b>Ситуация:</b> {html.escape(d['situation'])}</p>",
          f"<p><b>Режим:</b> {html.escape(d['mode'])} | <b>Домен:</b> {html.escape(d['domain'])} "
          f"| <b>Оценка Critic:</b> {d['critic_score']}/10 | Вызовов LLM: {len(d['calls'])}</p>",
@@ -68,7 +67,7 @@ cs_html = ("<p>Замечаний нет</p>" if not cs else
 parts.append(block("CRITIC: замечания для Editor", AGENT_COLORS["critic"], cs_html))
 
 parts.append(block("SUPERVISOR: протокол цикла (reasoning_log)", AGENT_COLORS["supervisor"],
-                   "<ol>" + "".join(f"<li>{html.escape(l)}</li>" for l in d["reasoning_log"]) + "</ol>"))
+                   "<ol>" + "".join(f"<li>{html.escape(line)}</li>" for line in d["reasoning_log"]) + "</ol>"))
 parts.append(block("ИТОГОВОЕ РЕШЕНИЕ", "#111827", pre(d["decision"])))
 
 page = ("<!doctype html><html><head><meta charset='utf-8'><title>Трейс рассуждений агентов</title></head>"

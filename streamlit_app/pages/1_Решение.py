@@ -167,7 +167,8 @@ if submitted:
         best_score = body["best"]["critic_score"]
         for i, v in enumerate(body["variants"], 1):
             with st.expander(
-                f"Вариант {i} · оценка {v['critic_score']}/10" + (" · лучший" if v["critic_score"] == best_score else ""),
+                f"Вариант {i} · оценка {v['critic_score']}/10"
+                + (" · лучший" if v["critic_score"] == best_score else ""),
                 expanded=v["critic_score"] == best_score,
             ):
                 st.markdown(v["decision"])

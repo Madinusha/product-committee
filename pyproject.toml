@@ -69,6 +69,18 @@ select = ["E", "F", "I", "N", "UP", "B"]
 # N818: базовое исключение CommitteeException названо по аналогии с референсом (RUNGException), без Error-суффикса
 ignore = ["N818"]
 
+[tool.ruff.lint.per-file-ignores]
+# промпт-текст драматизации: длинные строки - данные, разрывать нельзя
+"backend/eval/dramatize.py" = ["E501"]
+# скрипты-генераторы артефактов: sys.path до импортов backend (сознательно)
+"scripts/run_eval.py" = ["E402"]
+"scripts/render_chat.py" = ["E402"]
+# streamlit-страницы: st.set_page_config обязан быть первой st-командой,
+# поэтому импорты lib идут после него
+"streamlit_app/pages/*" = ["E402"]
+# тест фиксирует РЕАЛЬНЫЙ вывод qwen регрессией - строки-данные не переносимы
+"tests/test_chat_journal.py" = ["E501"]
+
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"

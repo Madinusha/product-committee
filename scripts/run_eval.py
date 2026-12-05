@@ -56,8 +56,8 @@ def save_checkpoint(path: Path, payload: dict) -> None:
 async def run_grid(sample_sizes: list[int], modes: list[str], checkpoint: Path,
                    resume: bool, with_bertscore: bool) -> dict:
     """Прогнать сетку (выборка x режим). Возвращает {size: {mode: {"pairs": [...], "metrics": {...}}}}."""
-    from backend.services.pipeline import safe_perform_decision
     from backend.api.routes.decide import get_retriever
+    from backend.services.pipeline import safe_perform_decision
 
     eval_set = json.loads((DATASETS / "eval_set.json").read_text(encoding="utf-8"))
     max_size = max(sample_sizes)
@@ -104,8 +104,8 @@ async def run_grid(sample_sizes: list[int], modes: list[str], checkpoint: Path,
                                          "done_keys": [list(k) for k in done_keys]})
 
     # метрики по каждой ячейке сетки
-    for size, by_mode in grid.items():
-        for mode, cell in by_mode.items():
+    for by_mode in grid.values():
+        for cell in by_mode.values():
             cell["pairs"].sort(key=lambda p: p["situation"])  # детерминизм
             decisions = [p["decision"] for p in cell["pairs"]]
             references = [p["reference"] for p in cell["pairs"]]

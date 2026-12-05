@@ -123,7 +123,7 @@ async def test_cannot_approve_own_request(client, db_session_factory):
 
 async def test_approval_does_not_downgrade_role(client, db_session_factory):
     """Админ с заявкой на editor после её подтверждения остаётся админом."""
-    boss = await _admin(client)
+    _boss = await _admin(client)
     boss_id = (await _me(client, "boss"))["id"]
     async with db_session_factory() as session:
         session.add(RoleRequest(user_id=boss_id, requested_role="editor"))

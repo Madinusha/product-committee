@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Живой чат комитета: цикл агентов и реплики стримятся в браузер (SSE).
 
 Запуск:
@@ -13,6 +12,7 @@
 """
 import argparse
 import asyncio
+import collections.abc
 import json
 import sys
 from pathlib import Path
@@ -128,9 +128,8 @@ def index() -> HTMLResponse:
     return HTMLResponse(PAGE)
 
 
-async def sse() -> "AsyncIterator[bytes]":
+async def sse() -> "collections.abc.AsyncIterator[bytes]":
     """Один клиент = один прогон: цикл агентов -> стрим драматизации."""
-    import yaml
 
     from backend.agents.base import Agent
     from backend.core.state import StateKeys
@@ -143,7 +142,7 @@ async def sse() -> "AsyncIterator[bytes]":
     colors = {p["имя"]: p.get("color") or "#334155" for p in personas}
 
     def ev(payload: dict) -> bytes:
-        return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8")
+        return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
     yield ev({"colors": colors})
     yield ev({"stage": "ЭТАП 1 · ЦИКЛ АГЕНТОВ", "mode": scenario.get("режим", "full")})
@@ -186,7 +185,7 @@ async def sse() -> "AsyncIterator[bytes]":
         while not task.done() or not events.empty():
             try:
                 item = await asyncio.wait_for(events.get(), timeout=1.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue
             yield ev(item)
         Agent._call_llm = orig  # type: ignore[method-assign]

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Рендер драматизованного чата (docs/chat.json + docs/trace.json) в Slack-подобный HTML.
 
 Строка вида "ИМЯ: [прикрепил документ: Название]" рендерится карточкой-вложением
@@ -47,7 +46,8 @@ def bubble(name: str, inner: str) -> str:
         f'color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;">{p["initial"]}</div>'
         f'<div style="max-width:680px;"><div style="font-size:12px;margin-bottom:2px;">'
         f'<b style="color:{p["color"]};">{html.escape(name)}</b>{role_html}</div>'
-        f'<div style="background:{p["bg"]};border-radius:4px 12px 12px 12px;padding:8px 14px;">{inner}</div></div></div>'
+        f'<div style="background:{p["bg"]};'
+        f'border-radius:4px 12px 12px 12px;padding:8px 14px;">{inner}</div></div></div>'
     )
 
 
@@ -86,14 +86,16 @@ for m in chat["messages"]:
     else:
         cleaned = clean_speech(text)
         if cleaned:
-            msgs_html.append(bubble(m["name"], f'<div style="font-size:14.5px;line-height:1.5;">{html.escape(cleaned)}</div>'))
+            msgs_html.append(
+                bubble(m["name"], f'<div style="font-size:14.5px;line-height:1.5;">{html.escape(cleaned)}</div>')
+            )
 
 # участники: кто реально писал в этом чате + счётчик реплик/вложений
 from collections import Counter
 
 counts = Counter(m["name"] for m in chat["messages"])
 roster_cards = []
-for name, n_msgs in counts.items():
+for name in counts:
     p = PEOPLE.get(name, {"color": "#334155", "bg": "#f1f5f9", "initial": name[:1].upper(), "role": ""})
     roster_cards.append(
         f'<div style="display:flex;align-items:center;gap:10px;background:#fff;'
