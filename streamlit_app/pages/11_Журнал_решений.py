@@ -38,8 +38,11 @@ st.markdown(f"Всего решений: **{data['total']}**")
 for e in entries:
     score = e["critic_score"]
     score_badge = f"Оценка Critic: {score}/10" if score is not None else "Оценка: —"
-    head = (f"#{e['id']} · {e['eval_mode']} · {e['domain']} · {score_badge} · "
-            f"кэш-хитов: {e['hits']}")
+    # в заголовке - начало ситуации, иначе строки неразличимы
+    title = " ".join((e.get("situation") or "").split())
+    title = title[:90] + "…" if len(title) > 90 else title or "без ситуации"
+    head = (f"#{e['id']} · {title}\n\n:{'gray'}[{e['eval_mode']} · {e['domain']} · "
+            f"{score_badge} · кэш-хитов: {e['hits']}]")
     with st.expander(head):
         if e.get("situation"):
             st.markdown(f"**Ситуация:** {e['situation']}")

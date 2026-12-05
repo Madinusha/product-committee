@@ -489,3 +489,38 @@ async def test_cached_chat_is_bypassed_for_custom_personas_or_force(client, db_s
     assert forced.json()["messages"] == [{"name": "Б", "text": "Новая реплика"}]
 
 
+
+async def test_stored_trace_of_decision_is_readable(client, db_session_factory):
+    """Лог рассуждений по решению из журнала: вход и выход каждого агента."""
+    import json
+
+    admin = await _admin_headers(client)  # первый пользователь становится админом
+    await _seed_traced(client, db_session_factory)
+    assert (await client.get("/trace/decisions/1")).status_code == 401  # без входа нельзя
+    await client.post("/auth/register", json={"email": "plain@vpc.dev", "username": "plain",
+                                              "password": "Plain-2026!!"})
+    plain = await client.post("/auth/login", json={"email": "plain@vpc.dev", "password": "Plain-2026!!"})
+    user_h = {"Authorization": f"Bearer {plain.json()['access_token']}"}
+    assert (await client.get("/trace/decisions/1", headers=user_h)).status_code == 403  # юзеру нельзя
+    body = (await client.get("/trace/decisions/1", headers=admin)).json()
+    assert body["calls"] == [] and body["situation"] == "Ситуация для беседы команды"
+    assert body["decision"] == "Решение по ситуации" and body["reasoning_log"] == []
+    assert (await client.get("/trace/decisions/999", headers=admin)).status_code == 404
+
+    from backend.db.models import DecisionCache
+
+    async with db_session_factory() as session:
+        row = await session.get(DecisionCache, 1)
+        row.trace_json = json.dumps({
+            "calls": [{"agent": "analyst", "system": "система", "prompt": "вход", "response": "выход"},
+                      {"agent": "critic", "system": "судья", "prompt": "примеры", "response": '{"итог": 7}'}],
+            "reasoning_log": ["Шаг 1: черновик"], "validator_errors": ["нет метрики"],
+        })
+        await session.commit()
+    body = (await client.get("/trace/decisions/1", headers=admin)).json()
+    listed = (await client.get("/trace/decisions", headers=admin)).json()["entries"]
+    assert [e["id"] for e in listed] == [1] and listed[0]["situation"] == "Ситуация для беседы команды"
+    assert [c["agent"] for c in body["calls"]] == ["analyst", "critic"]
+    assert body["calls"][0]["prompt"] == "вход" and body["calls"][1]["response"] == '{"итог": 7}'
+    assert body["reasoning_log"] == ["Шаг 1: черновик"] and body["validator_errors"] == ["нет метрики"]
+
